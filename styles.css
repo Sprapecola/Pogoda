@@ -1468,3 +1468,6 @@
     details.more[open] > summary::after { transform: rotate(180deg); }
     body.day-mode details.more > summary { background: rgba(255,255,255,.55); border-color: rgba(255,255,255,.6); color: #0f172a; }
     details.more .more-body { padding-top: 12px; }
+
+    .verdict-line { font-size: 15px; font-weight: 500; margin-top: 10px; max-width: 320px; line-height: 1.4; opacity: .95; }
+    #content[data-hide~="trend"] [data-block="trend"] { display: none; }

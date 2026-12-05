@@ -1490,7 +1490,9 @@
     const rows = days.map((d, i) => {
       const rain = d.precip || 0;
       let st, txt;
-      if (rain >= 5) { st = 0; txt = t("дождь, полив не нужен", "rain, no watering"); }
+      if (d.max <= 5) { st = 0; txt = t("холодно, полив не нужен", "cold, no watering"); }
+      else if (d.min < 0 && d.max < 10) { st = 0; txt = t("ночные заморозки, полив не нужен", "night frost, no watering"); }
+      else if (rain >= 5) { st = 0; txt = t("дождь, полив не нужен", "rain, no watering"); }
       else if (rain >= 1.5) { st = 1; txt = t("немного дождя, полив по необходимости", "light rain, water as needed"); }
       else if (d.max >= 25) { st = 2; txt = t("жарко: полив утром и вечером", "hot: water morning and evening"); }
       else { st = 2; txt = t("полив вечером", "water in the evening"); }
@@ -1561,13 +1563,28 @@
     return `<div class="xcard" data-block="route"><div class="chart-title">🧭 ${t("Погода по точкам маршрута", "Weather along the route")}</div>${rows}<div class="x-sub">${t("Точки — ваши избранные города (от 2 до 4)", "Points are your favorite cities (2 to 4)")}</div></div>`;
   }
 
+  // Тренд недели: когда и насколько изменится температура относительно сегодня
+  function trendCard(data) {
+    const days = data.daily.slice(0, 7);
+    if (days.length < 5) return "";
+    const today = days[0].max, late = days.slice(3);
+    let best = late[0];
+    late.forEach(d => { if (Math.abs(d.max - today) > Math.abs(best.max - today)) best = d; });
+    const diff = toTempDelta(best.max - today);
+    if (Math.abs(diff) < 3) return `<div class="xcard" data-block="trend"><div class="chart-title">📈 ${t("Тенденция недели", "Week trend")}</div><div class="x-text">${t("Заметных перемен не ожидается: температура держится примерно на одном уровне", "No notable change expected: temperatures stay about the same")}</div></div>`;
+    const wd = dayName(new Date(best.date + "T12:00:00Z").getUTCDay());
+    const txt = diff > 0
+      ? t("К " + wd + " потеплеет примерно на " + diff + tempSym() + " по сравнению с сегодня", "By " + wd + " it warms by about " + diff + tempSym() + " compared to today")
+      : t("К " + wd + " похолодает примерно на " + Math.abs(diff) + tempSym() + " по сравнению с сегодня", "By " + wd + " it cools by about " + Math.abs(diff) + tempSym() + " compared to today");
+    return `<div class="xcard" data-block="trend"><div class="chart-title">📈 ${t("Тенденция недели", "Week trend")}</div><div class="x-text">${esc(txt)}</div></div>`;
+  }
   // На виду: только то, что нужно решить сегодня
   function mainExtraHtml(data) {
     return [timerCard(data), ventCard(data), frostCard(data)].join("\n");
   }
   // В «Подробнее»: справочное и по желанию
   function detailExtraHtml(data) {
-    return [journalCard(data), skyCard(data), clothesCard(data), wateringCard(data), heatingCard(data),
+    return [trendCard(data), journalCard(data), skyCard(data), clothesCard(data), wateringCard(data), heatingCard(data),
       mountainCard(data), eventsCard(), `<div id="routeSlot">${routeCardHtml()}</div>`].join("\n");
   }
 
@@ -1800,25 +1817,15 @@
         <div class="condition anim-fade-up delay-3">${describe(cur.code)}</div>
         <div class="feels anim-fade-up delay-4">${t("Ощущается как", "Feels like")} ${toTemp(cur.feels)}${tempSym()}</div>
         ${sm ? `<div class="summary anim-fade-up delay-4"><span>${sm.icon}</span> ${esc(sm.text)}</div>` : ""}
+        <div class="verdict-line anim-fade-up delay-4">${esc(wearText(cur.feels, kind, cur.windSpeed || 0))}</div>
       </div>
 
       <div id="alertsSlot">${alertsHtml(data)}</div>
 
 
-      <div class="wear-card anim-fade-up delay-2" data-block="wear">
-        <div class="wear-title">👔 ${t("Что надеть", "What to wear")}</div>
-        <div class="wear-text">${wearText(cur.feels, kind, cur.windSpeed || 0)}</div>
-      </div>
-
-      ${walkCard(data)}
-
-      <div id="actSlot">${activitiesCard(data)}</div>
-      <div id="extraMain">${mainExtraHtml(data)}</div>
-
       <div class="section-title anim-fade-up delay-3">🕒 ${t("По часам", "Hourly")}</div>
       <div class="hourly-scroll" id="hourly">${hourCards(data)}</div>
 
-      <div id="precipSlot" class="anim-fade-up delay-3" data-block="precip">${precipChart(data)}</div>
 
       <div class="section-title anim-fade-up delay-4" id="dailyTitle">📅 ${t("На", "For")} ${shownDays} ${t("дней", "days")}</div>
       <div class="interval-tabs anim-fade-up delay-4" id="dayTabs">
@@ -1829,6 +1836,12 @@
       <details class="more" id="moreBlock">
         <summary>${t("Подробнее: самочувствие, воздух, солнце, карта, неделя", "More: wellbeing, air, sun, radar, week")}</summary>
         <div class="more-body">
+      ${walkCard(data)}
+
+      <div id="actSlot">${activitiesCard(data)}</div>
+      <div id="extraMain">${mainExtraHtml(data)}</div>
+
+      <div id="precipSlot" class="anim-fade-up delay-3" data-block="precip">${precipChart(data)}</div>
       <div id="meteoSlot">${meteoCard(data)}</div>
       <div id="extraCards">${detailExtraHtml(data)}</div>
 
@@ -2074,7 +2087,7 @@
   //  Эффекты: частицы, звук, уведомления
   // =====================================================================
   const reduceMotion = (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) || false;
-  const ecoOn = () => settings.eco === "on" || (settings.eco === "auto" && (navigator.hardwareConcurrency || 8) <= 4);
+  const ecoOn = () => settings.eco === "on" || (settings.eco === "auto" && ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3 || !!(navigator.connection && navigator.connection.saveData)));
 
   function setParticles(kind) {
     const box = $("weatherParticles"); if (!box) return;
@@ -2709,7 +2722,7 @@
 
   const BLOCK_NAMES = {
     hist: ["Сравнение со вчера", "vs yesterday"], wear: ["Что надеть", "What to wear"], walk: ["Лучшее время для прогулки", "Best time for a walk"],
-    activities: ["Что подходит сегодня", "What suits today"], journal: ["Дневник самочувствия", "Mood journal"], clothes: ["Что взять на неделю", "What to pack"],
+    activities: ["Что подходит сегодня", "What suits today"], trend: ["Тенденция недели", "Week trend"], journal: ["Дневник самочувствия", "Mood journal"], clothes: ["Что взять на неделю", "What to pack"],
     timer: ["Таймер температуры", "Temperature timer"], ventilate: ["Проветривание и окна", "Airing and windows"], stars: ["Звёздное небо", "Stars"],
     events: ["Сезонные события", "Seasonal events"], watering: ["Полив огорода", "Garden watering"], frost: ["Рассада и заморозки", "Seedlings and frost"],
     heating: ["Отопление", "Heating"], story: ["История дня", "Story of the day"], mountain: ["Погода на высоте", "Weather at altitude"], route: ["Точки маршрута", "Route points"], meteo: ["Метеозависимость", "Weather sensitivity"], pollen: ["Пыльца", "Pollen"],
@@ -2837,6 +2850,8 @@
 
   // ---------- Первый запуск и «Что нового» ----------
   const WHATS_NEW = {
+    "0.0.17": { ru: ["Главный экран: погода, вердикт «что надеть», часы и неделя. Остальное в «Подробнее»", "В основных настройках 7 строк, остальное в «Дополнительно»", "Экономия включается сама на слабом телефоне", "Новый набор проверок с понятными PASS и FAIL"],
+              en: ["Main screen: weather, what to wear, hours and week. The rest is under “More”", "Seven basic settings, the rest under “Advanced”", "Economy mode turns on by itself on weak phones", "New checks with clear PASS and FAIL"] },
     "0.0.16": { ru: ["Экран стал короче: главное сверху, справочное в разделе «Подробнее»", "Убраны дубли: «История дня», «Сравнение со вчера», отдельный график температуры и карточка магнитного поля", "Предупреждения о холоде не повторяются", "Янтарный акцент вместо стандартного синего"],
               en: ["Shorter screen: essentials on top, reference in the “More” section", "Duplicates removed: story of the day, yesterday comparison, separate temperature chart and magnetic card", "Cold warnings no longer repeat", "Amber accent instead of the default blue"] },
     "0.0.15": { ru: ["Дневник самочувствия с подсказкой о связи с давлением", "Чек-лист «Что взять на неделю», учитывает ребёнка", "Таймер температуры: когда похолодает или потеплеет", "Проветривание, мойка окон, звёздное небо и лучший час для наблюдения", "Сезонные события, полив и заморозки для рассады, подсказка по отоплению", "История дня, погода на высоте и погода по точкам маршрута"],
